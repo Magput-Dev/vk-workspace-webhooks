@@ -1,0 +1,60 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/magput-dev/vk-workspace-webhooks
+  pullPolicy: IfNotPresent
+  tag: "" # Defaults to the chart appVersion.
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 8000
+
+# Existing Kubernetes Secret holding app environment variables. Never put credentials in values.yaml.
+existingSecret: ""
+
+# Optionally let HashiCorp Vault Secrets Operator synchronize a Vault KV secret
+# into a Kubernetes Secret. Requires the operator and a VaultAuth resource.
+vaultSecret:
+  enabled: false
+  mount: ""
+  path: ""
+  type: kv-v2
+  vaultAuthRef: default
+  refreshAfter: 60s
+  destination:
+    name: "" # Defaults to the chart fullname.
+    create: true
+    overwrite: false
+
+# Gateway API HTTPRoute. Requires a Gateway API controller and HTTPRoute CRD.
+httpRoute:
+  enabled: false
+  annotations: {}
+  labels: {}
+  parentRefs:
+    - name: gateway
+  hostnames:
+    - alerts.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 96Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}
+podLabels: {}
