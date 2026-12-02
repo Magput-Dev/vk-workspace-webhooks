@@ -83,7 +83,7 @@ receivers:
             X-Webhook-Token: '<значение ALERTMANAGER_WEBHOOK_SECRET>'
 ```
 
-Проверьте поддержку `http_config.headers` вашей версией Alertmanager. Если она не позволяет выставить заголовок, настройте reverse proxy для добавления секрета и ограничения доступа; не помещайте секрет в query string.
+При настройке Alertmanager 3.x используйте `http_config.http_headers` для заголовка канала и `http_config.bearer_token_file` для секрета (в примере выше формат bearer token нужно дополнить этими параметрами). Не помещайте секрет в query string.
 
 ### NXS Backup
 
@@ -164,9 +164,22 @@ helm upgrade --install alert-webhooks ./helm/alert-webhooks \
   --set httpRoute.parentRefs[0].name=public-gateway
 ```
 
-Hostname по умолчанию — `alerts.example.com`; измените `httpRoute.hostnames` в собственном values-файле. TLS настраивается на listener Gateway, а доступ к маршруту следует ограничить согласно требованиям к webhook.
+Chart оставляет `HTTPRoute` выключенным по умолчанию. Для внешнего маршрута задайте Gateway API parentRef и hostname в values, например `parentRefs: [{name: external-eg, namespace: envoy-gateway-system}]` и `hostnames: [alert-webhooks.magput.ru]`. TLS выдаётся listener Gateway; DNS hostname должен указывать на внешний Gateway.
 
-Для проксирования webhook используйте `Authorization: Bearer <ALERTMANAGER_WEBHOOK_SECRET>` и заголовок `X-VK-Workspace-Channel-ID`. Например, Alertmanager `http_config` поддерживает `bearer_token_file`; конфигурация receiver/каналов описана в monitoring helmfile.
+Для проксирования webhook используйте `Authorization: Bearer <ALERTMANAGER_WEBHOOK_SECRET>` и заголовок `X-VK-Workspace-Channel-ID`. В Alertmanager 3.x для пользовательских заголовков используется `http_config.http_headers` (формат Prometheus common `Headers`); для токена — `bearer_token_file`. Пример receiver:
+
+```yaml
+webhook_configs:
+  - url: https://alert-webhooks.magput.ru/webhooks/alertmanager
+    send_resolved: true
+    http_config:
+      bearer_token_file: /etc/secrets/alertmanager-webhooks/alertmanager_secret
+      http_headers:
+        X-VK-Workspace-Channel-ID:
+          values: ["<VK_CHANNEL_ID>"]
+```
+
+Полная маршрутизация по `team`/`severity` описана в monitoring helmfile.
 
 Вместо заранее созданного Kubernetes Secret можно включить HashiCorp Vault Secrets Operator (VSO). В кластере заранее должны быть установлены VSO и подходящий `VaultAuth`; Vault-секрет должен содержать ключи из `.env.example`. Укажите ID каналов через `extraEnv` в values-файле, а секретные переменные оставьте в Secret:
 
