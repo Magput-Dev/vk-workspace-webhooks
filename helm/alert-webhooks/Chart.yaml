@@ -2,5 +2,5 @@ apiVersion: v2
 name: alert-webhooks
 description: Webhook relay for Alertmanager, NXS Backup and Zabbix to VK Workspace
 type: application
-version: 0.2.0
-appVersion: "0.2.0"
+version: 0.2.1
+appVersion: "0.2.1"

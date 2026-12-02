@@ -71,7 +71,7 @@ curl -X POST http://localhost:8000/webhooks/zabbix \
 
 ### Alertmanager
 
-Принимается стандартный групповой webhook Alertmanager с массивом `alerts`. Для каждого объекта из массива отправляется сообщение отдельно; в сообщении указываются статус (включая `firing`/`resolved`), alertname, labels, annotations, startsAt/endsAt и generatorURL, если они есть. Пустой массив тоже даст диагностическое сообщение. Alertmanager настраивается на `http://<host>/webhooks/alertmanager` (HTTPS рекомендуется); заголовок `X-Webhook-Token` должен содержать `ALERTMANAGER_WEBHOOK_SECRET`. Пример части конфигурации Alertmanager:
+Принимается стандартный групповой webhook Alertmanager с массивом `alerts`. Весь массив группы преобразуется в одно сообщение: заголовок содержит alertname, статус и severity, затем выводятся summary, description и список уникальных instances. Instance выбирается по `annotations.instance`, `labels.instance`, `labels.node_name`, затем `labels.job`; при отсутствии всех значений он пропускается. `runbook_url`, timestamps и `generatorURL` в сообщение не включаются. Пустой массив тоже даёт диагностическое сообщение. Alertmanager настраивается на `http://<host>/webhooks/alertmanager` (HTTPS рекомендуется); заголовок `X-Webhook-Token` должен содержать `ALERTMANAGER_WEBHOOK_SECRET`. Пример части конфигурации Alertmanager:
 
 ```yaml
 receivers:
@@ -211,10 +211,10 @@ extraEnv:
 ```bash
 helm upgrade --install alert-webhooks \
   oci://ghcr.io/magput-dev/charts/alert-webhooks \
-  --version 0.2.0 \
+  --version 0.2.1 \
   --namespace monitoring \
   --set image.repository=ghcr.io/magput-dev/vk-workspace-webhooks \
-  --set image.tag=0.2.0 \
+  --set image.tag=0.2.1 \
   --set existingSecret=alert-webhooks-env
 ```
 

@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI):
 def create_app(settings: Settings | None = None, sender: Any | None = None) -> FastAPI:
     app = FastAPI(
         title="VK Workspace Alert Webhooks",
-        version="0.2.0",
+        version="0.2.1",
         description="Receive monitoring webhooks and forward alerts to dedicated VK Workspace channels.",
         lifespan=lifespan,
     )
