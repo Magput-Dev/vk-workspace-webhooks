@@ -18,7 +18,7 @@ class VKWorkspaceSender:
             bot = Bot(
                 token=token,
                 name="vk-workspace-alert-webhooks",
-                version="0.1.0",
+                version="0.2.0",
                 api_url_base=api_url,
                 is_myteam=True,
             )

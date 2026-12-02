@@ -9,6 +9,9 @@ imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
 
+# Additional non-secret environment variables, e.g. allowed Alertmanager channel IDs.
+extraEnv: []
+
 service:
   type: ClusterIP
   port: 8000

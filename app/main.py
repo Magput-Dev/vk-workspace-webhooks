@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI):
 def create_app(settings: Settings | None = None, sender: Any | None = None) -> FastAPI:
     app = FastAPI(
         title="VK Workspace Alert Webhooks",
-        version="0.1.0",
+        version="0.2.0",
         description="Receive monitoring webhooks and forward alerts to dedicated VK Workspace channels.",
         lifespan=lifespan,
     )
@@ -47,7 +47,7 @@ def create_app(settings: Settings | None = None, sender: Any | None = None) -> F
         configured = bool(
             app.state.settings.vk_workspace_bot_token
             and app.state.sender is not None
-            and app.state.settings.alertmanager_channel_id
+            and app.state.settings.alertmanager_allowed_channel_ids
             and app.state.settings.nxs_backup_channel_id
             and app.state.settings.zabbix_channel_id
             and app.state.settings.alertmanager_webhook_secret
@@ -112,10 +112,32 @@ def create_app(settings: Settings | None = None, sender: Any | None = None) -> F
     @app.post("/webhooks/alertmanager", tags=["webhooks"])
     async def alertmanager(request: Request) -> dict[str, Any]:
         settings = app.state.settings
+        await require_webhook_secret(request, settings.alertmanager_webhook_secret)
+        allowed_channel_ids = {
+            channel_id.strip()
+            for channel_id in settings.alertmanager_allowed_channel_ids.split(",")
+            if channel_id.strip()
+        }
+        requested_channel_id = request.headers.get("X-VK-Workspace-Channel-ID", "").strip()
+        if not requested_channel_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="X-VK-Workspace-Channel-ID header is required",
+            )
+        if not allowed_channel_ids:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Alertmanager destination channels are not configured",
+            )
+        if requested_channel_id not in allowed_channel_ids:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Requested VK Workspace channel is not allowed",
+            )
         return await deliver(
             request,
             secret=settings.alertmanager_webhook_secret,
-            channel_id=settings.alertmanager_channel_id,
+            channel_id=requested_channel_id,
             formatter=format_alertmanager,
         )
 

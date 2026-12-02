@@ -18,7 +18,7 @@ class FakeSender:
 def settings(**overrides):
     values = {
         "vk_workspace_bot_token": "bot-token",
-        "alertmanager_channel_id": "channel-alertmanager",
+        "alertmanager_allowed_channel_ids": "channel-alertmanager,channel-alertmanager-info,channel-alertmanager-dev",
         "nxs_backup_channel_id": "channel-backup",
         "zabbix_channel_id": "channel-zabbix",
         "alertmanager_webhook_secret": "am-secret",
@@ -33,7 +33,10 @@ def test_each_route_sends_to_its_own_channel():
     sender = FakeSender()
     app = create_app(settings(), sender)
     headers_by_route = {
-        "/webhooks/alertmanager": {"X-Webhook-Token": "am-secret"},
+        "/webhooks/alertmanager": {
+            "X-Webhook-Token": "am-secret",
+            "X-VK-Workspace-Channel-ID": "channel-alertmanager",
+        },
         "/webhooks/nxs-backup": {"X-Webhook-Token": "nxs-secret"},
         "/webhooks/zabbix": {"X-Webhook-Token": "zbx-secret"},
     }
@@ -52,17 +55,78 @@ def test_each_route_sends_to_its_own_channel():
     ]
 
 
+def test_alertmanager_channel_header_selects_destination():
+    sender = FakeSender()
+    app = create_app(settings(), sender)
+    with TestClient(app) as client:
+        response = client.post(
+            "/webhooks/alertmanager",
+            headers={
+                "X-Webhook-Token": "am-secret",
+                "X-VK-Workspace-Channel-ID": "channel-alertmanager-info",
+            },
+            json={"status": "firing", "alerts": [{"labels": {"alertname": "Test"}}]},
+        )
+    assert response.status_code == 200
+    assert sender.sent[0][0] == "channel-alertmanager-info"
+
+
+def test_alertmanager_requires_allowed_channel_header():
+    with TestClient(create_app(settings(), FakeSender())) as client:
+        missing = client.post(
+            "/webhooks/alertmanager",
+            headers={"X-Webhook-Token": "am-secret"},
+            json={"alerts": []},
+        )
+        unknown = client.post(
+            "/webhooks/alertmanager",
+            headers={
+                "X-Webhook-Token": "am-secret",
+                "X-VK-Workspace-Channel-ID": "not-allowed",
+            },
+            json={"alerts": []},
+        )
+    assert missing.status_code == 400
+    assert unknown.status_code == 403
+
+
+def test_alertmanager_accepts_standard_bearer_auth_header():
+    sender = FakeSender()
+    with TestClient(create_app(settings(), sender)) as client:
+        response = client.post(
+            "/webhooks/alertmanager",
+            headers={
+                "Authorization": "Bearer am-secret",
+                "X-VK-Workspace-Channel-ID": "channel-alertmanager",
+            },
+            json={"status": "firing", "alerts": [{"labels": {"alertname": "Test"}}]},
+        )
+    assert response.status_code == 200
+    assert sender.sent[0][0] == "channel-alertmanager"
+
+
 def test_wrong_secret_rejected_before_payload_processing():
     sender = FakeSender()
     with TestClient(create_app(settings(), sender)) as client:
-        response = client.post("/webhooks/alertmanager", headers={"X-Webhook-Token": "wrong"}, content="not json")
+        response = client.post(
+            "/webhooks/alertmanager",
+            headers={
+                "X-Webhook-Token": "wrong",
+                "X-VK-Workspace-Channel-ID": "channel-alertmanager",
+            },
+            content="not json",
+        )
     assert response.status_code == 401
     assert sender.sent == []
 
 
 def test_missing_secret_configuration_returns_service_unavailable():
     with TestClient(create_app(settings(alertmanager_webhook_secret=""), FakeSender())) as client:
-        response = client.post("/webhooks/alertmanager", json={"alerts": []})
+        response = client.post(
+            "/webhooks/alertmanager",
+            headers={"X-VK-Workspace-Channel-ID": "channel-alertmanager"},
+            json={"alerts": []},
+        )
     assert response.status_code == 503
 
 
@@ -70,7 +134,11 @@ def test_malformed_payload_returns_client_error():
     with TestClient(create_app(settings(), FakeSender())) as client:
         response = client.post(
             "/webhooks/alertmanager",
-            headers={"X-Webhook-Token": "am-secret", "Content-Type": "application/json"},
+            headers={
+                "X-Webhook-Token": "am-secret",
+                "X-VK-Workspace-Channel-ID": "channel-alertmanager",
+                "Content-Type": "application/json",
+            },
             content="{invalid",
         )
     assert response.status_code == 400
@@ -81,7 +149,10 @@ def test_oversized_payload_is_rejected():
     with TestClient(create_app(configured, FakeSender())) as client:
         response = client.post(
             "/webhooks/alertmanager",
-            headers={"X-Webhook-Token": "am-secret"},
+            headers={
+                "X-Webhook-Token": "am-secret",
+                "X-VK-Workspace-Channel-ID": "channel-alertmanager",
+            },
             json={"alerts": []},
         )
     assert response.status_code == 413

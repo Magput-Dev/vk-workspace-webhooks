@@ -4,11 +4,11 @@
 
 | Источник | Endpoint | Переменные назначения и секрета |
 | --- | --- | --- |
-| Alertmanager | `POST /webhooks/alertmanager` | `ALERTMANAGER_CHANNEL_ID`, `ALERTMANAGER_WEBHOOK_SECRET` |
+| Alertmanager | `POST /webhooks/alertmanager` | `ALERTMANAGER_ALLOWED_CHANNEL_IDS`, `ALERTMANAGER_WEBHOOK_SECRET`; канал выбирается заголовком `X-VK-Workspace-Channel-ID` |
 | NXS Backup | `POST /webhooks/nxs-backup` | `NXS_BACKUP_CHANNEL_ID`, `NXS_BACKUP_WEBHOOK_SECRET` |
 | Zabbix | `POST /webhooks/zabbix` | `ZABBIX_CHANNEL_ID`, `ZABBIX_WEBHOOK_SECRET` |
 
-Каждый запрос должен включать `X-Webhook-Token` с секретом соответствующего endpoint. Для production используйте случайные разные секреты, TLS и Kubernetes Secret. Не отправляйте реальные секреты в Git, URL или логи.
+Каждый запрос должен включать секрет endpoint в `X-Webhook-Token`; для Alertmanager дополнительно поддерживается стандартный `Authorization: Bearer <secret>`. Заголовок `X-VK-Workspace-Channel-ID` задаёт канал Alertmanager, а сервис отправит сообщение только в ID из allowlist `ALERTMANAGER_ALLOWED_CHANNEL_IDS`. Для production используйте случайные разные секреты, TLS и Kubernetes Secret. Не отправляйте реальные секреты в Git, URL или логи.
 
 ## Требования
 
@@ -46,7 +46,7 @@ pytest
 | --- | --- | --- |
 | `VK_WORKSPACE_BOT_TOKEN` | Да | Токен бота VK Workspace |
 | `VK_WORKSPACE_API_URL` | Нет | По умолчанию `https://myteam.mail.ru/bot/v1` |
-| `ALERTMANAGER_CHANNEL_ID` | Да | ID канала для Alertmanager |
+| `ALERTMANAGER_ALLOWED_CHANNEL_IDS` | Да | Разделённый запятыми allowlist channel ID для Alertmanager; реальный получатель задаётся `X-VK-Workspace-Channel-ID` |
 | `NXS_BACKUP_CHANNEL_ID` | Да | ID канала для NXS Backup |
 | `ZABBIX_CHANNEL_ID` | Да | ID канала для Zabbix |
 | `ALERTMANAGER_WEBHOOK_SECRET` | Да | Секрет заголовка Alertmanager |
@@ -128,26 +128,31 @@ webhooks:
 Собрать образ:
 
 ```bash
-docker build -t vk-workspace-alert-webhooks:0.1.0 .
+docker build -t vk-workspace-alert-webhooks:0.2.0 .
 ```
 
-Для Helm сначала создайте Secret в namespace, содержащий все переменные приложения (ключи должны совпадать с именами из `.env.example`), затем установите chart:
+Для Helm сначала создайте Secret с credentials приложения (ключи должны совпадать с `.env.example`), затем установите chart. `ALERTMANAGER_ALLOWED_CHANNEL_IDS` — несекретный allowlist; передайте его через `extraEnv` values, не через `--set`:
 
 ```bash
 kubectl create namespace monitoring
 kubectl -n monitoring create secret generic alert-webhooks-env \
   --from-literal=VK_WORKSPACE_BOT_TOKEN='...' \
-  --from-literal=ALERTMANAGER_CHANNEL_ID='...' \
   --from-literal=NXS_BACKUP_CHANNEL_ID='...' \
   --from-literal=ZABBIX_CHANNEL_ID='...' \
   --from-literal=ALERTMANAGER_WEBHOOK_SECRET='...' \
   --from-literal=NXS_BACKUP_WEBHOOK_SECRET='...' \
   --from-literal=ZABBIX_WEBHOOK_SECRET='...'
+cat > webhook-values.yaml <<'EOF'
+extraEnv:
+  - name: ALERTMANAGER_ALLOWED_CHANNEL_IDS
+    value: critical-channel-id,info-channel-id,dev-channel-id
+EOF
 helm upgrade --install alert-webhooks ./helm/alert-webhooks \
   --namespace monitoring \
   --set image.repository=ghcr.io/magput-dev/vk-workspace-webhooks \
-  --set image.tag=0.1.0 \
-  --set existingSecret=alert-webhooks-env
+  --set image.tag=0.2.0 \
+  --set existingSecret=alert-webhooks-env \
+  -f webhook-values.yaml
 ```
 
 Не передавайте credentials через `--set` или публичные Helm values. `HTTPRoute` выключен по умолчанию. Чтобы включить его, настройте Gateway API controller и укажите ссылку на Gateway:
@@ -161,7 +166,9 @@ helm upgrade --install alert-webhooks ./helm/alert-webhooks \
 
 Hostname по умолчанию — `alerts.example.com`; измените `httpRoute.hostnames` в собственном values-файле. TLS настраивается на listener Gateway, а доступ к маршруту следует ограничить согласно требованиям к webhook.
 
-Вместо заранее созданного Kubernetes Secret можно включить HashiCorp Vault Secrets Operator (VSO). В кластере заранее должны быть установлены VSO и подходящий `VaultAuth`; Vault-секрет должен содержать ключи из `.env.example`. Например, укажите следующие не секретные параметры в values-файле:
+Для проксирования webhook используйте `Authorization: Bearer <ALERTMANAGER_WEBHOOK_SECRET>` и заголовок `X-VK-Workspace-Channel-ID`. Например, Alertmanager `http_config` поддерживает `bearer_token_file`; конфигурация receiver/каналов описана в monitoring helmfile.
+
+Вместо заранее созданного Kubernetes Secret можно включить HashiCorp Vault Secrets Operator (VSO). В кластере заранее должны быть установлены VSO и подходящий `VaultAuth`; Vault-секрет должен содержать ключи из `.env.example`. Укажите ID каналов через `extraEnv` в values-файле, а секретные переменные оставьте в Secret:
 
 ```yaml
 vaultSecret:
@@ -172,6 +179,9 @@ vaultSecret:
   type: kv-v2
   destination:
     name: alert-webhooks-env # необязательно; по умолчанию используется fullname релиза
+extraEnv:
+  - name: ALERTMANAGER_ALLOWED_CHANNEL_IDS
+    value: critical-channel-id,info-channel-id,dev-channel-id
 ```
 
 При включённом VSO chart создаёт `VaultStaticSecret`, а Deployment использует создаваемый им Secret через `envFrom`. `existingSecret` применяется, если `vaultSecret.enabled=false`. Не храните значения секретов в Helm values.
@@ -181,7 +191,7 @@ vaultSecret:
 - `.github/workflows/build-image.yml`: push в `main` публикует `main`, `latest` и `sha-<commit>`; тег `image-vX.Y.Z` публикует соответствующую версию образа. `workflow_dispatch` позволяет передать `image_version`.
 - `.github/workflows/publish-helm-chart.yml`: push в `main` публикует CI-версию чарта; тег `chart-vX.Y.Z` публикует чарт этой версии. `workflow_dispatch` позволяет отдельно задать `chart_version` и `app_version`.
 
-Образ приложения публикуется в `ghcr.io/magput-dev/vk-workspace-webhooks`, Helm chart — в `oci://ghcr.io/magput-dev/charts/alert-webhooks`. `app_version` чарта — отдельная метка версии приложения/образа и не обязана совпадать с `chart_version`. Пример установки с различающимися версиями:
+Образ приложения публикуется в `ghcr.io/magput-dev/vk-workspace-webhooks`, Helm chart — в `oci://ghcr.io/magput-dev/charts/alert-webhooks`. `app_version` чарта — отдельная метка версии приложения/образа и не обязана совпадать с `chart_version`. Для изменения поведения приложения обновляйте и тег образа, и `app_version`/коды; один лишь новый Helm chart не меняет запущенный бинарник. Пример установки с различающимися версиями:
 
 ```bash
 helm upgrade --install alert-webhooks \
@@ -189,7 +199,7 @@ helm upgrade --install alert-webhooks \
   --version 0.2.0 \
   --namespace monitoring \
   --set image.repository=ghcr.io/magput-dev/vk-workspace-webhooks \
-  --set image.tag=1.3.0 \
+  --set image.tag=0.2.0 \
   --set existingSecret=alert-webhooks-env
 ```
 

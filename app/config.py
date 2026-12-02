@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     vk_workspace_bot_token: str = ""
     vk_workspace_api_url: str = "https://myteam.mail.ru/bot/v1"
 
-    alertmanager_channel_id: str = ""
+    alertmanager_allowed_channel_ids: str = ""
     nxs_backup_channel_id: str = ""
     zabbix_channel_id: str = ""
 
