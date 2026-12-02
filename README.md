@@ -206,7 +206,7 @@ extraEnv:
 - `.github/workflows/build-image.yml`: push в `main` публикует `main`, `latest` и `sha-<commit>`; тег `image-vX.Y.Z` публикует соответствующую версию образа. `workflow_dispatch` позволяет передать `image_version`.
 - `.github/workflows/publish-helm-chart.yml`: push в `main` публикует CI-версию чарта; тег `chart-vX.Y.Z` публикует чарт этой версии. `workflow_dispatch` позволяет отдельно задать `chart_version` и `app_version`.
 
-Образ приложения публикуется в `ghcr.io/magput-dev/vk-workspace-webhooks`, Helm chart — в `oci://ghcr.io/magput-dev/charts/alert-webhooks`. `app_version` чарта — отдельная метка версии приложения/образа и не обязана совпадать с `chart_version`. Для изменения поведения приложения обновляйте и тег образа, и `app_version`/коды; один лишь новый Helm chart не меняет запущенный бинарник. Пример установки с различающимися версиями:
+Образ приложения публикуется в `ghcr.io/magput-dev/vk-workspace-webhooks`, Helm chart — в `oci://ghcr.io/magput-dev/charts/alert-webhooks`. `app_version` чарта — отдельная метка версии приложения/образа и не обязана совпадать с `chart_version`. Для изменения поведения приложения обновляйте и тег образа, и `app_version`/коды; один лишь новый Helm chart не меняет запущенный бинарник. Пример установки с различающимися версиями (для релиза формата групповых сообщений используйте образ и chart `0.2.1`):
 
 ```bash
 helm upgrade --install alert-webhooks \
