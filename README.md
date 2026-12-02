@@ -75,15 +75,17 @@ curl -X POST http://localhost:8000/webhooks/zabbix \
 
 ```yaml
 receivers:
-  - name: vk-workspace-alerts
+  - name: vk-workspace-critical-alerts
     webhook_configs:
-      - url: https://alerts.example.com/webhooks/alertmanager
+      - url: https://alert-webhooks.magput.ru/webhooks/alertmanager
         http_config:
-          headers:
-            X-Webhook-Token: '<значение ALERTMANAGER_WEBHOOK_SECRET>'
+          bearer_token_file: /etc/secrets/alertmanager-webhooks/alertmanager_secret
+          http_headers:
+            X-VK-Workspace-Channel-ID:
+              values: ["<ID канала>"]
 ```
 
-При настройке Alertmanager 3.x используйте `http_config.http_headers` для заголовка канала и `http_config.bearer_token_file` для секрета (в примере выше формат bearer token нужно дополнить этими параметрами). Не помещайте секрет в query string.
+Для Alertmanager 3.x пользовательские заголовки задаются через `http_config.http_headers` (Prometheus common `Headers`), а секрет bearer token считывается из файла. Не помещайте секрет в query string.
 
 ### NXS Backup
 
