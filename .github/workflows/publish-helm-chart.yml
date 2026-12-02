@@ -1,0 +1,96 @@
+name: Publish Helm chart
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "chart-v*"
+  workflow_dispatch:
+    inputs:
+      chart_version:
+        description: Chart version to publish (for example 1.2.3); defaults to chart-version on Chart.yaml
+        required: false
+        type: string
+      app_version:
+        description: Application/image version to record in Chart.yaml (may differ from chart version)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+
+      - name: Lint and render chart
+        run: |
+          helm lint ./helm/alert-webhooks
+          helm template chart-check ./helm/alert-webhooks \
+            --set httpRoute.enabled=true \
+            --set 'httpRoute.parentRefs[0].name=ci-gateway' \
+            --set vaultSecret.enabled=true \
+            --set vaultSecret.mount=kv \
+            --set vaultSecret.path=ci/check > "$RUNNER_TEMP/rendered-chart.yaml"
+          grep -q 'kind: HTTPRoute' "$RUNNER_TEMP/rendered-chart.yaml"
+          grep -q 'kind: VaultStaticSecret' "$RUNNER_TEMP/rendered-chart.yaml"
+
+      - name: Determine chart and app versions
+        id: versions
+        shell: bash
+        env:
+          CHART_VERSION_INPUT: ${{ inputs.chart_version }}
+          APP_VERSION_INPUT: ${{ inputs.app_version }}
+        run: |
+          set -euo pipefail
+          chart_version="$(sed -n 's/^version: *//p' ./helm/alert-webhooks/Chart.yaml | tr -d '\"' | tr -d "'")"
+          app_version="$(sed -n 's/^appVersion: *//p' ./helm/alert-webhooks/Chart.yaml | tr -d '\"' | tr -d "'")"
+
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF_NAME" == chart-v* ]]; then
+            chart_version="${GITHUB_REF_NAME#chart-v}"
+          elif [[ -n "$CHART_VERSION_INPUT" ]]; then
+            chart_version="$CHART_VERSION_INPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+            chart_version="${chart_version}-ci.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          fi
+
+          if [[ -n "$APP_VERSION_INPUT" ]]; then
+            app_version="$APP_VERSION_INPUT"
+          fi
+
+          echo "chart_version=$chart_version" >> "$GITHUB_OUTPUT"
+          echo "app_version=$app_version" >> "$GITHUB_OUTPUT"
+
+      - name: Package Helm chart
+        id: package
+        env:
+          CHART_VERSION: ${{ steps.versions.outputs.chart_version }}
+          APP_VERSION: ${{ steps.versions.outputs.app_version }}
+        run: |
+          helm package ./helm/alert-webhooks \
+            --version "$CHART_VERSION" \
+            --app-version "$APP_VERSION" \
+            --destination "$RUNNER_TEMP"
+          echo "package=$RUNNER_TEMP/alert-webhooks-${CHART_VERSION}.tgz" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io \
+            --username "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Publish Helm chart to GHCR OCI
+        env:
+          CHART_PACKAGE: ${{ steps.package.outputs.package }}
+        run: |
+          helm push "$CHART_PACKAGE" \
+            "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
