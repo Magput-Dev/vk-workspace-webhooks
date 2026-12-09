@@ -58,7 +58,8 @@ def format_alertmanager(payload: Mapping[str, Any]) -> list[str]:
         raise ValueError("Alertmanager payload must contain an alerts array")
     if not alerts:
         status = _text(payload.get("status") or "unknown").upper()
-        return [f"Alertmanager · {status}\nNo alerts in payload."]
+        status_icon = {"FIRING": "🚨", "RESOLVED": "✅"}.get(status, "🔔")
+        return [f"{status_icon} {status}\n## Context for this message\nNo alerts in payload."]
 
     normalized_alerts: list[Mapping[str, Any]] = []
     for alert in alerts:
@@ -92,14 +93,19 @@ def format_alertmanager(payload: Mapping[str, Any]) -> list[str]:
         *[(alert.get("labels") or {}).get("severity") for alert in normalized_alerts],
     ])
     severity = "/".join(severities)
-    severity_icon = {"critical": "🔴", "warning": "🟠", "info": "🔵"}.get(
-        severity.lower(), "🔔"
-    )
-    heading = f"{severity_icon} {title} · {status}"
+    status_values = {value.lower() for value in statuses}
+    if "firing" in status_values:
+        status_icon = "🚨"
+    elif "resolved" in status_values:
+        status_icon = "✅"
+    else:
+        status_icon = "🔔"
+
+    heading = f"{status_icon} {status} · {title}"
     if severity:
         heading += f" · {severity}"
 
-    lines = [heading]
+    lines = [heading, "## Context for this message"]
     summaries = _unique_text([
         common_annotations.get("summary"),
         *[(alert.get("annotations") or {}).get("summary") for alert in normalized_alerts],

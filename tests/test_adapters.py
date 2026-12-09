@@ -40,7 +40,9 @@ def test_alertmanager_formats_one_group_with_summary_description_and_unique_inst
     })
     assert len(messages) == 1
     message = messages[0]
-    assert "🔴 KubeProxyDown · FIRING · critical" in message
+    assert message.startswith(
+        "🚨 FIRING · KubeProxyDown · critical\n## Context for this message"
+    )
     assert "Target disappeared from discovery." in message
     assert "Kube-proxy target was not found." in message
     assert "Instances (3):" in message
@@ -55,6 +57,21 @@ def test_alertmanager_formats_one_group_with_summary_description_and_unique_inst
     assert "/graph?" not in message
 
 
+def test_alertmanager_status_emoji_is_independent_of_severity():
+    message = format_alertmanager({
+        "status": "resolved",
+        "commonLabels": {"alertname": "Recovered", "severity": "warning"},
+        "alerts": [
+            {"status": "resolved", "labels": {"alertname": "Recovered", "severity": "warning"}},
+        ],
+    })[0]
+
+    assert message.startswith(
+        "✅ RESOLVED · Recovered · warning\n## Context for this message"
+    )
+    assert "🟠" not in message
+
+
 def test_alertmanager_formats_different_alerts_in_the_same_group():
     message = format_alertmanager({
         "status": "firing",
@@ -63,7 +80,7 @@ def test_alertmanager_formats_different_alerts_in_the_same_group():
             {"status": "firing", "labels": {"alertname": "Two", "instance": "host-2"}, "annotations": {"summary": "second"}},
         ],
     })[0]
-    assert "One, Two · FIRING" in message
+    assert message.startswith("🚨 FIRING · One, Two\n## Context for this message")
     assert "Instances (2):" in message
     assert "• host-1" in message
     assert "• host-2" in message
@@ -87,7 +104,7 @@ def test_alertmanager_falls_back_to_instance_labels_and_omits_missing_instances(
 
 def test_alertmanager_empty_group_is_not_dropped():
     assert format_alertmanager({"status": "resolved", "alerts": []}) == [
-        "Alertmanager · RESOLVED\nNo alerts in payload."
+        "✅ RESOLVED\n## Context for this message\nNo alerts in payload."
     ]
 
 
